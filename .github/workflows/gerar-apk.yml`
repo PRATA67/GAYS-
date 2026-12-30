@@ -1,0 +1,272 @@
+name: Gerar APK
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.14.3
+      - name: Criar o projeto
+        run: |
+          mkdir -p app/src/main/java/com/dx/sala
+          cat > settings.gradle <<'FIM'
+          pluginManagement {
+              repositories { google(); mavenCentral(); gradlePluginPortal() }
+          }
+          dependencyResolutionManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  maven { url "https://github.com/jitsi/jitsi-maven-repository/raw/master/releases" }
+                  maven { url "https://www.jitpack.io" }
+              }
+          }
+          rootProject.name = "Sala"
+          include ":app"
+          FIM
+          cat > build.gradle <<'FIM'
+          plugins { id "com.android.application" version "8.11.1" apply false }
+          FIM
+          cat > gradle.properties <<'FIM'
+          android.useAndroidX=true
+          android.enableJetifier=true
+          org.gradle.jvmargs=-Xmx4g
+          FIM
+          cat > app/build.gradle <<'FIM'
+          plugins { id "com.android.application" }
+
+          android {
+              namespace "com.dx.sala"
+              compileSdk 36
+
+              defaultConfig {
+                  applicationId "com.dx.sala"
+                  minSdk 26
+                  targetSdk 35
+                  versionCode 1
+                  versionName "1.0"
+                  ndk { abiFilters "arm64-v8a", "armeabi-v7a" }
+              }
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_11
+                  targetCompatibility JavaVersion.VERSION_11
+              }
+          }
+
+          dependencies {
+              implementation("org.jitsi.react:jitsi-meet-sdk:13.2.0") { transitive = true }
+          }
+          FIM
+          cat > app/src/main/AndroidManifest.xml <<'FIM'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+              xmlns:tools="http://schemas.android.com/tools">
+              <uses-permission android:name="android.permission.INTERNET" />
+              <application
+                  android:allowBackup="false"
+                  android:label="Sala"
+                  android:icon="@android:drawable/sym_action_call"
+                  tools:replace="android:allowBackup,android:label,android:icon">
+                  <activity
+                      android:name=".MainActivity"
+                      android:theme="@android:style/Theme.Material.NoActionBar"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          FIM
+          cat > app/src/main/java/com/dx/sala/MainActivity.java <<'FIM'
+          package com.dx.sala;
+
+          import android.app.Activity;
+          import android.content.Context;
+          import android.graphics.Canvas;
+          import android.graphics.Color;
+          import android.graphics.Paint;
+          import android.graphics.drawable.GradientDrawable;
+          import android.os.Bundle;
+          import android.view.Gravity;
+          import android.view.MotionEvent;
+          import android.view.View;
+          import android.view.animation.OvershootInterpolator;
+          import android.widget.Button;
+          import android.widget.EditText;
+          import android.widget.FrameLayout;
+          import android.widget.LinearLayout;
+          import android.widget.TextView;
+          import android.widget.Toast;
+
+          import org.jitsi.meet.sdk.JitsiMeetActivity;
+          import org.jitsi.meet.sdk.JitsiMeetConferenceOptions;
+          import org.jitsi.meet.sdk.JitsiMeetUserInfo;
+
+          import java.net.MalformedURLException;
+          import java.net.URL;
+          import java.util.Random;
+
+          public class MainActivity extends Activity {
+              private static final String SERVIDOR = "https://meet.ffmuc.net";
+
+              @Override
+              protected void onCreate(Bundle estado) {
+                  super.onCreate(estado);
+
+                  FrameLayout raiz = new FrameLayout(this);
+                  raiz.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                          new int[]{Color.rgb(12, 10, 32), Color.rgb(45, 22, 90), Color.rgb(12, 26, 56)}));
+                  raiz.addView(new Brilhos(this));
+
+                  LinearLayout cartao = new LinearLayout(this);
+                  cartao.setOrientation(LinearLayout.VERTICAL);
+                  cartao.setPadding(dp(24), dp(28), dp(24), dp(28));
+                  cartao.setBackground(fundo(Color.argb(215, 28, 26, 52), 28));
+
+                  TextView titulo = texto("✨ Sala ✨", 34, Color.WHITE);
+                  TextView legenda = texto("Chame a galera com um código", 15, Color.rgb(180, 176, 220));
+                  EditText nome = campo("Seu nome");
+                  EditText codigo = campo("Código da sala");
+
+                  Button entrar = new Button(this);
+                  entrar.setText("Entrar na sala");
+                  entrar.setTextColor(Color.WHITE);
+                  entrar.setTextSize(17);
+                  entrar.setAllCaps(false);
+                  entrar.setStateListAnimator(null);
+                  GradientDrawable cor = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                          new int[]{Color.rgb(124, 92, 255), Color.rgb(236, 72, 190)});
+                  cor.setCornerRadius(dp(18));
+                  entrar.setBackground(cor);
+                  entrar.setOnTouchListener((v, ev) -> {
+                      boolean apertado = ev.getAction() == MotionEvent.ACTION_DOWN
+                              || ev.getAction() == MotionEvent.ACTION_MOVE;
+                      v.animate().scaleX(apertado ? 0.95f : 1f).scaleY(apertado ? 0.95f : 1f).setDuration(90).start();
+                      return false;
+                  });
+                  entrar.setOnClickListener(v -> entrar(
+                          nome.getText().toString().trim(),
+                          codigo.getText().toString().toLowerCase().replaceAll("[^a-z0-9]", "")));
+
+                  View[] itens = {titulo, legenda, nome, codigo, entrar};
+                  for (int i = 0; i < itens.length; i++) {
+                      LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, i < 2 ? -2 : dp(56));
+                      p.setMargins(0, i < 2 ? dp(4) : dp(14), 0, 0);
+                      cartao.addView(itens[i], p);
+                      itens[i].setAlpha(0f);
+                      itens[i].setTranslationY(dp(40));
+                      itens[i].animate().alpha(1f).translationY(0).setStartDelay(120L * i)
+                              .setDuration(500).setInterpolator(new OvershootInterpolator()).start();
+                  }
+
+                  FrameLayout.LayoutParams centro = new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER);
+                  centro.setMargins(dp(24), dp(24), dp(24), dp(24));
+                  raiz.addView(cartao, centro);
+                  setContentView(raiz);
+              }
+
+              private int dp(int valor) {
+                  return Math.round(valor * getResources().getDisplayMetrics().density);
+              }
+
+              private GradientDrawable fundo(int cor, int raio) {
+                  GradientDrawable g = new GradientDrawable();
+                  g.setColor(cor);
+                  g.setCornerRadius(dp(raio));
+                  g.setStroke(dp(1), Color.argb(90, 160, 140, 255));
+                  return g;
+              }
+
+              private TextView texto(String valor, int tamanho, int cor) {
+                  TextView t = new TextView(this);
+                  t.setText(valor);
+                  t.setTextSize(tamanho);
+                  t.setTextColor(cor);
+                  t.setGravity(Gravity.CENTER);
+                  return t;
+              }
+
+              private EditText campo(String dica) {
+                  EditText e = new EditText(this);
+                  e.setHint(dica);
+                  e.setSingleLine(true);
+                  e.setTextColor(Color.WHITE);
+                  e.setHintTextColor(Color.rgb(140, 136, 180));
+                  e.setPadding(dp(18), 0, dp(18), 0);
+                  e.setBackground(fundo(Color.rgb(20, 18, 40), 16));
+                  return e;
+              }
+
+              private void entrar(String nome, String codigo) {
+                  if (nome.isEmpty() || codigo.length() < 6) {
+                      Toast.makeText(this, "Digite o nome e um código com 6 ou mais caracteres", Toast.LENGTH_LONG).show();
+                      return;
+                  }
+                  try {
+                      JitsiMeetUserInfo usuario = new JitsiMeetUserInfo();
+                      usuario.setDisplayName(nome);
+                      JitsiMeetConferenceOptions opcoes = new JitsiMeetConferenceOptions.Builder()
+                              .setServerURL(new URL(SERVIDOR))
+                              .setRoom("saladx" + codigo)
+                              .setUserInfo(usuario)
+                              .setFeatureFlag("prejoinpage.enabled", false)
+                              .setFeatureFlag("android.screensharing.enabled", true)
+                              .build();
+                      JitsiMeetActivity.launch(this, opcoes);
+                  } catch (MalformedURLException e) {
+                      Toast.makeText(this, "Endereço do servidor inválido", Toast.LENGTH_LONG).show();
+                  }
+              }
+
+              // estrelinhas que piscam e sobem devagar
+              private static class Brilhos extends View {
+                  private final Paint tinta = new Paint(Paint.ANTI_ALIAS_FLAG);
+                  private final float[][] pontos = new float[60][4];
+
+                  Brilhos(Context contexto) {
+                      super(contexto);
+                      Random r = new Random();
+                      for (float[] p : pontos) {
+                          p[0] = r.nextFloat();
+                          p[1] = r.nextFloat();
+                          p[2] = 1f + r.nextFloat() * 2.5f;
+                          p[3] = r.nextFloat() * 6.28f;
+                      }
+                  }
+
+                  @Override
+                  protected void onDraw(Canvas tela) {
+                      float tempo = (System.currentTimeMillis() % 1000000L) / 1000f;
+                      float d = getResources().getDisplayMetrics().density;
+                      tinta.setColor(Color.WHITE);
+                      for (float[] p : pontos) {
+                          float brilho = (float) (0.5 + 0.5 * Math.sin(tempo * 2 + p[3]));
+                          float x = p[0] * getWidth();
+                          float y = ((p[1] - tempo * 0.01f * p[2]) % 1f + 1f) % 1f * getHeight();
+                          float raio = p[2] * d * (0.5f + brilho);
+                          tinta.setAlpha((int) (40 + 190 * brilho));
+                          tinta.setStrokeWidth(d);
+                          tela.drawCircle(x, y, raio * 0.5f, tinta);
+                          tela.drawLine(x - raio * 2, y, x + raio * 2, y, tinta);
+                          tela.drawLine(x, y - raio * 2, x, y + raio * 2, tinta);
+                      }
+                      postInvalidateOnAnimation();
+                  }
+              }
+          }
+          FIM
+      - run: gradle assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Sala-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
